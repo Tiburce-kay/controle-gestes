@@ -87,7 +87,7 @@ def check_mouse_backend():
         fix = ("Les droits de /dev/uinput ne sont pas appliqués : c'est un nœud créé au démarrage,\n"
                "la règle udev doit contenir OPTIONS+=\"static_node=uinput\". Par exemple :\n"
                f"  echo '{UDEV_RULE}' | sudo tee /etc/udev/rules.d/60-controle-gestes-uinput.rules\n"
-               "  sudo udevadm control --reload && sudo udevadm trigger --name-match=uinput")
+               "  sudo udevadm control --reload && sudo modprobe uinput && sudo udevadm trigger --name-match=/dev/uinput")
     elif not in_session:
         fix = "Le groupe « input » n'est pas encore actif dans cette session : reconnectez-vous (ou utilisez lancer.sh)."
     else:

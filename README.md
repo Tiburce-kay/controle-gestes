@@ -62,7 +62,7 @@ accessible au groupe `input` :
 sudo gpasswd -a $USER input
 echo 'KERNEL=="uinput", SUBSYSTEM=="misc", MODE="0660", GROUP="input", OPTIONS+="static_node=uinput"' \
   | sudo tee /etc/udev/rules.d/60-controle-gestes-uinput.rules
-sudo udevadm control --reload && sudo udevadm trigger --name-match=uinput
+sudo udevadm control --reload && sudo modprobe uinput && sudo udevadm trigger --name-match=/dev/uinput
 ```
 
 puis déconnexion / reconnexion. L'option `static_node=uinput` est indispensable :

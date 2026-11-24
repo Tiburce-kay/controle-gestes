@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Contrôle par gestes
+Comment=Contrôler le PC avec la main (curseur, clics, défilement, zoom)
+# Remplacer CHEMIN par le dossier du dépôt, puis copier ce fichier dans
+# ~/.local/share/applications/ (menu) ou ~/Bureau (bureau).
+Exec=CHEMIN/lancer.sh
+Icon=input-tablet
+Terminal=true
+Categories=Utility;Accessibility;

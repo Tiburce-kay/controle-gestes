@@ -1,0 +1,6 @@
+# Dépendances directes, versions validées (OpenCV est fourni par mediapipe).
+# Installation recommandée : pip install -e .        (voir README)
+mediapipe==1.2.3
+opencv-contrib-python==5.0.0.93
+numpy==2.5.5
+evdev==2.0.0; sys_platform == "linux"

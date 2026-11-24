@@ -53,6 +53,41 @@ class DisplayStats:
             self._reset(now)
 
 
+class CursorFollower:
+    """Mouvement du curseur à la cadence de l'affichage, vers la cible publiée
+    par le thread de vision (~25 mesures/s) : la vitesse filtrée extrapole le
+    mouvement entre deux mesures (amortie sur EXTRAP_MAX), puis rattrapage
+    exponentiel en temps (CURSOR_TAU) — mouvement continu."""
+
+    def __init__(self, x, y, now):
+        self.x, self.y = float(x), float(y)
+        self.tgt = (self.x, self.y)
+        self.vel = [0.0, 0.0]
+        self.since = now
+        self.prev = now
+
+    def update(self, now, target, target_vel):
+        dt = min(max(now - self.prev, 1e-3), 0.1)
+        self.prev = now
+        if target is not None and (target[0], target[1]) != self.tgt:
+            self.tgt = (float(target[0]), float(target[1]))
+            self.vel[0], self.vel[1] = target_vel
+            self.since = now
+        self.vel[0] *= math.exp(-dt / 0.09)  # la vitesse s'éteint si la main s'arrête
+        self.vel[1] *= math.exp(-dt / 0.09)
+        age = now - self.since
+        if age < config.EXTRAP_MAX:
+            decay = 1.0 - age / config.EXTRAP_MAX
+            gx = self.tgt[0] + self.vel[0] * age * decay
+            gy = self.tgt[1] + self.vel[1] * age * decay
+        else:
+            gx, gy = self.tgt
+        alpha = 1.0 - math.exp(-dt / config.CURSOR_TAU)
+        self.x += (gx - self.x) * alpha
+        self.y += (gy - self.y) * alpha
+        return self.x, self.y
+
+
 def acquire_single_instance():
     """Une seule session temps réel à la fois : deux instances se battraient pour
     la webcam et le CPU. Renvoie le handle de verrou (à garder vivant)."""
@@ -81,11 +116,7 @@ def run_live(camera_index, log, calibrate=False):
 
     worker = GestureWorker(camera_index, screen_w, screen_h, mouse, log, calibrate=calibrate)
     worker.start()
-    cur_x, cur_y = mouse.position()
-    tgt = (float(cur_x), float(cur_y))
-    tgt_vel = [0.0, 0.0]      # vitesse de la main (px/s), extrapolée entre mesures
-    tgt_since = time.time()
-    prev_loop = time.time()
+    follower = CursorFollower(*mouse.position(), time.time())
     stop_reason = "q"
     window_seen = False   # la fenêtre a-t-elle déjà été vue visible ?
     next_window_check = 0.0
@@ -93,8 +124,6 @@ def run_live(camera_index, log, calibrate=False):
     try:
         while True:
             now = time.time()
-            dt_loop = min(max(now - prev_loop, 1e-3), 0.1)
-            prev_loop = now
 
             frame = worker.frame
             t0 = time.perf_counter()
@@ -102,27 +131,7 @@ def run_live(camera_index, log, calibrate=False):
                 cv2.imshow(WINDOW_TITLE, frame)
             t_imshow = time.perf_counter() - t0
 
-            # Le curseur court à la cadence de l'affichage vers la cible publiée
-            # par le thread de vision : la cible est déjà dé-bruitée par One-Euro,
-            # sa vitesse filtrée extrapole le mouvement entre deux mesures
-            # (amortie), puis rattrapage exponentiel en temps — mouvement continu.
-            t = worker.target
-            if t is not None and (t[0], t[1]) != (tgt[0], tgt[1]):
-                tgt = (float(t[0]), float(t[1]))
-                tgt_vel[0], tgt_vel[1] = worker.target_vel
-                tgt_since = now
-            tgt_vel[0] *= math.exp(-dt_loop / 0.09)  # la vitesse s'éteint si la main s'arrête
-            tgt_vel[1] *= math.exp(-dt_loop / 0.09)
-            age = now - tgt_since
-            if age < config.EXTRAP_MAX:
-                decay = 1.0 - age / config.EXTRAP_MAX
-                gx = tgt[0] + tgt_vel[0] * age * decay
-                gy = tgt[1] + tgt_vel[1] * age * decay
-            else:
-                gx, gy = tgt
-            alpha = 1.0 - math.exp(-dt_loop / config.CURSOR_TAU)
-            cur_x += (gx - cur_x) * alpha
-            cur_y += (gy - cur_y) * alpha
+            cur_x, cur_y = follower.update(now, worker.target, worker.target_vel)
             mouse.move_to(int(cur_x), int(cur_y))
 
             if worker.error is not None:

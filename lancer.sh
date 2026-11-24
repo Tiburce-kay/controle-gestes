@@ -8,13 +8,6 @@
 DIR="$(cd "$(dirname "$0")" && pwd)"
 APP="$DIR/.venv/bin/controle-gestes"
 
-# Moins de bruit dans le terminal : polices système pour la fenêtre Qt d'OpenCV
-# (le paquet n'en embarque pas) et journaux internes de MediaPipe limités.
-for d in /usr/share/fonts/truetype/dejavu /usr/share/fonts/TTF /usr/share/fonts; do
-    [ -d "$d" ] && export QT_QPA_FONTDIR="${QT_QPA_FONTDIR:-$d}" && break
-done
-export GLOG_minloglevel="${GLOG_minloglevel:-2}" TF_CPP_MIN_LOG_LEVEL="${TF_CPP_MIN_LOG_LEVEL:-2}"
-
 if [ ! -x "$APP" ]; then
     echo "Environnement absent. Installez d'abord :"
     echo "  cd \"$DIR\" && python3 -m venv .venv && .venv/bin/pip install -e ."

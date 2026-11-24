@@ -14,6 +14,45 @@ from .worker import GestureWorker
 WINDOW_TITLE = "Controle par gestes (q pour quitter)"
 
 
+class DisplayStats:
+    """Mesure la boucle d'affichage (cadence, blocages, pas du curseur) et
+    l'écrit dans le journal toutes les 0,5 s — pour diagnostiquer la fluidité."""
+
+    def __init__(self, log):
+        self.log = log
+        self._reset(time.time())
+        self._last = None
+        self._prev_cursor = None
+
+    def _reset(self, now):
+        self.t0, self.n, self.gaps, self.imshow, self.waitkey, self.steps = now, 0, [], 0.0, 0.0, []
+
+    def add(self, now, t_imshow, t_waitkey, x, y):
+        if self._last is not None:
+            self.gaps.append(now - self._last)
+        self._last = now
+        if self._prev_cursor is not None:
+            step = math.hypot(x - self._prev_cursor[0], y - self._prev_cursor[1])
+            if step >= 0.5:                      # le curseur bouge
+                self.steps.append(step)
+        self._prev_cursor = (x, y)
+        self.n += 1
+        self.imshow += t_imshow
+        self.waitkey += t_waitkey
+        if now - self.t0 >= 0.5 and self.n:
+            g = sorted(self.gaps) or [0.0]
+            st = sorted(self.steps) or [0.0]
+            self.log.write("display",
+                           loop_hz=round(self.n / (now - self.t0), 1),
+                           gap_p99_ms=round(1000 * g[int(0.99 * (len(g) - 1))], 1),
+                           gap_max_ms=round(1000 * g[-1], 1),
+                           imshow_ms=round(1000 * self.imshow / self.n, 2),
+                           waitkey_ms=round(1000 * self.waitkey / self.n, 2),
+                           step_px_med=round(st[len(st) // 2], 1),
+                           step_px_max=round(st[-1], 1))
+            self._reset(now)
+
+
 def acquire_single_instance():
     """Une seule session temps réel à la fois : deux instances se battraient pour
     la webcam et le CPU. Renvoie le handle de verrou (à garder vivant)."""
@@ -49,6 +88,8 @@ def run_live(camera_index, log, calibrate=False):
     prev_loop = time.time()
     stop_reason = "q"
     window_seen = False   # la fenêtre a-t-elle déjà été vue visible ?
+    next_window_check = 0.0
+    perf = DisplayStats(log)
     try:
         while True:
             now = time.time()
@@ -56,8 +97,10 @@ def run_live(camera_index, log, calibrate=False):
             prev_loop = now
 
             frame = worker.frame
+            t0 = time.perf_counter()
             if frame is not None:
                 cv2.imshow(WINDOW_TITLE, frame)
+            t_imshow = time.perf_counter() - t0
 
             # Le curseur court à la cadence de l'affichage vers la cible publiée
             # par le thread de vision : la cible est déjà dé-bruitée par One-Euro,
@@ -85,19 +128,25 @@ def run_live(camera_index, log, calibrate=False):
             if worker.error is not None:
                 stop_reason = f"erreur: {worker.error}"
                 break
+            t0 = time.perf_counter()
             key = cv2.waitKey(1) & 0xFF
+            perf.add(now, t_imshow, time.perf_counter() - t0, cur_x, cur_y)
             if key == ord("q"):
                 break
             if key == ord("h"):
                 worker.show_help = not worker.show_help
             elif key == ord("p"):
                 worker.request_pause_toggle()
-            # Fenêtre fermée à la souris -> quitter proprement. Certains moteurs
-            # graphiques d'OpenCV ne gèrent pas cette propriété (renvoient -1 ou 0
-            # en permanence) : on ne conclut à une fermeture qu'après avoir vu la
-            # fenêtre visible au moins une fois.
-            if frame is not None:
-                visible = cv2.getWindowProperty(WINDOW_TITLE, cv2.WND_PROP_VISIBLE)
+            # Fenêtre fermée à la souris -> quitter proprement. Vérifié 4 fois par
+            # seconde seulement. Selon le moteur graphique d'OpenCV, une fenêtre
+            # fermée renvoie 0, -1, ou lève une erreur (Qt) : on ne conclut à une
+            # fermeture qu'après avoir vu la fenêtre visible au moins une fois.
+            if frame is not None and now >= next_window_check:
+                next_window_check = now + 0.25
+                try:
+                    visible = cv2.getWindowProperty(WINDOW_TITLE, cv2.WND_PROP_VISIBLE)
+                except cv2.error:
+                    visible = 0
                 if visible >= 1:
                     window_seen = True
                 elif window_seen:

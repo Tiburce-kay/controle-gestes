@@ -163,6 +163,7 @@ def analyze_log(path):
     events = collections.Counter()
     fps, infer, variants = [], [], collections.Counter()
     errors, switches, losses = [], 0, 0
+    loop_hz, gap_max, imshow_ms, waitkey_ms, step_max = [], [], [], [], []
     prev_hb = None
     with open(path, encoding="utf-8") as fh:
         for line in fh:
@@ -184,6 +185,10 @@ def analyze_log(path):
                 if r.get("infer_ms") is not None:
                     infer.append(r["infer_ms"])
                 variants[r.get("variant", "?")] += 1
+            elif kind == "display":
+                loop_hz.append(r["loop_hz"]); gap_max.append(r["gap_max_ms"])
+                imshow_ms.append(r["imshow_ms"]); waitkey_ms.append(r["waitkey_ms"])
+                step_max.append(r["step_px_max"])
             elif kind == "event":
                 events[r.get("action", "?")] += 1
             elif kind == "state":
@@ -207,6 +212,14 @@ def analyze_log(path):
         "detection_variants": dict(variants.most_common()),
         "detection_losses": losses,
         "errors": errors,
+        "display": None if not loop_hz else {
+            "loop_hz_median": round(statistics.median(loop_hz), 1),
+            "gap_max_ms_worst": max(gap_max),
+            "gap_max_ms_median": round(statistics.median(gap_max), 1),
+            "imshow_ms_median": round(statistics.median(imshow_ms), 2),
+            "waitkey_ms_median": round(statistics.median(waitkey_ms), 2),
+            "cursor_step_px_max_median": round(statistics.median(step_max), 1),
+        },
     }
 
 
@@ -222,6 +235,12 @@ def print_stats(stats):
         for g, sec in s["gesture_time_s"].items():
             print(f"  {g:<10}{sec:>8.1f} s")
     print(f"Actions      : " + (", ".join(f"{a}={n}" for a, n in s["events"].items()) or "aucune"))
+    if s.get("display"):
+        d = s["display"]
+        print(f"Affichage    : boucle {d['loop_hz_median']} tours/s, plus long blocage "
+              f"{d['gap_max_ms_median']} ms (pire {d['gap_max_ms_worst']} ms), imshow "
+              f"{d['imshow_ms_median']} ms, waitKey {d['waitkey_ms_median']} ms, "
+              f"pas max du curseur {d['cursor_step_px_max_median']} px")
     print(f"Changements d'état : {s['state_changes']} | pertes de détection : {s['detection_losses']}")
     if s["errors"]:
         print(f"Erreurs ({len(s['errors'])}) : " + " | ".join(e[:80] for e in s["errors"][:3]))
